@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User Dashboard - Event Registration System</title>
+    <meta name="description" content="Browse and register for events">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <!-- Navbar -->
+    <nav class="navbar">
+        <div class="navbar-content">
+            <div class="navbar-brand">Event Registration</div>
+            <div class="navbar-nav">
+                <span id="userInfo" style="color: var(--text-secondary);"></span>
+                <button class="btn btn-outline" onclick="logout()" style="padding: 0.5rem 1rem;">
+                    Logout
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+        <div id="alertContainer"></div>
+
+        <!-- Tabs -->
+        <div style="display: flex; gap: 1rem; margin-bottom: 2rem; border-bottom: 2px solid var(--border-color);">
+            <button class="tab-btn active" onclick="showTab('events')" id="eventsTab">
+                Available Events
+            </button>
+            <button class="tab-btn" onclick="showTab('registrations')" id="registrationsTab">
+                My Registrations
+            </button>
+        </div>
+
+        <!-- Available Events Tab -->
+        <div id="eventsContent">
+            <h2>Available Events</h2>
+            <p style="color: var(--text-secondary); margin-bottom: 2rem;">
+                Browse and register for upcoming events
+            </p>
+
+            <div id="eventsLoading" class="spinner"></div>
+            <div id="eventsList" class="grid grid-2"></div>
+            <div id="noEvents" class="hidden text-center" style="padding: 3rem;">
+                <p style="font-size: 1.25rem; color: var(--text-muted);">
+                    No events available at the moment
+                </p>
+            </div>
+        </div>
+
+        <!-- My Registrations Tab -->
+        <div id="registrationsContent" class="hidden">
+            <h2>My Registrations</h2>
+            <p style="color: var(--text-secondary); margin-bottom: 2rem;">
+                View and manage your event registrations
+            </p>
+
+            <div id="registrationsLoading" class="spinner"></div>
+            <div id="registrationsList" class="grid grid-2"></div>
+            <div id="noRegistrations" class="hidden text-center" style="padding: 3rem;">
+                <p style="font-size: 1.25rem; color: var(--text-muted);">
+                    You haven't registered for any events yet
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <style>
+        .tab-btn {
+            background: none;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 1rem;
+            font-weight: 600;
+            padding: 1rem 1.5rem;
+            cursor: pointer;
+            border-bottom: 3px solid transparent;
+            transition: all var(--transition-base);
+            font-family: inherit;
+        }
+
+        .tab-btn:hover {
+            color: var(--text-primary);
+        }
+
+        .tab-btn.active {
+            color: var(--primary-light);
+            border-bottom-color: var(--primary);
+        }
+
+        .event-card {
+            background: rgba(30, 41, 59, 0.6);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-xl);
+            padding: 1.5rem;
+            transition: all var(--transition-base);
+        }
+
+        .event-card:hover {
+            transform: translateY(-4px);
+            box-shadow: var(--shadow-xl), var(--shadow-glow);
+            border-color: var(--primary);
+        }
+
+        .event-title {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .event-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin: 1rem 0;
+            font-size: 0.875rem;
+            color: var(--text-secondary);
+        }
+
+        .event-meta-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .capacity-bar {
+            width: 100%;
+            height: 8px;
+            background: rgba(99, 102, 241, 0.1);
+            border-radius: 9999px;
+            overflow: hidden;
+            margin: 1rem 0;
+        }
+
+        .capacity-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--success), var(--primary));
+            transition: width var(--transition-base);
+        }
+
+        .capacity-fill.full {
+            background: linear-gradient(90deg, var(--danger), var(--warning));
+        }
+    </style>
+
+    <script>
+        const API_URL = 'http://localhost:8000/api';
+        let token = localStorage.getItem('token');
+        let user = JSON.parse(localStorage.getItem('user') || '{}');
+
+        // Check authentication
+        if (!token || user.role !== 'USER') {
+            window.location.href = 'index.html';
+        }
+
+        // Display user info
+        document.getElementById('userInfo').textContent = `Welcome, ${user.username}`;
+
+        function logout() {
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+            window.location.href = 'index.html';
+        }
+
+        function showAlert(message, type = 'error') {
+            const alertContainer = document.getElementById('alertContainer');
+            alertContainer.innerHTML = `
+        <div class="alert alert-${type}">
+          ${message}
+        </div>
+      `;
+            setTimeout(() => {
+                alertContainer.innerHTML = '';
+            }, 5000);
+        }
+
+        function showTab(tab) {
+            const eventsTab = document.getElementById('eventsTab');
+            const registrationsTab = document.getElementById('registrationsTab');
+            const eventsContent = document.getElementById('eventsContent');
+            const registrationsContent = document.getElementById('registrationsContent');
+
+            if (tab === 'events') {
+                eventsTab.classList.add('active');
+                registrationsTab.classList.remove('active');
+                eventsContent.classList.remove('hidden');
+                registrationsContent.classList.add('hidden');
+                loadEvents();
+            } else {
+                eventsTab.classList.remove('active');
+                registrationsTab.classList.add('active');
+                eventsContent.classList.add('hidden');
+                registrationsContent.classList.remove('hidden');
+                loadMyRegistrations();
+            }
+        }
+
+        async function loadEvents() {
+            const loading = document.getElementById('eventsLoading');
+            const list = document.getElementById('eventsList');
+            const noEvents = document.getElementById('noEvents');
+
+            loading.classList.remove('hidden');
+            list.innerHTML = '';
+            noEvents.classList.add('hidden');
+
+            try {
+                const response = await fetch(`${API_URL}/events`);
+                const data = await response.json();
+
+                loading.classList.add('hidden');
+
+                if (data.success && data.data.events.length > 0) {
+                    list.innerHTML = data.data.events.map(event => {
+                        const eventDate = new Date(event.eventDate);
+                        const percentage = (event.currentRegistrations / event.maxCapacity) * 100;
+                        const isFull = event.currentRegistrations >= event.maxCapacity;
+
+                        return `
+              <div class="event-card">
+                <div class="event-title">${event.title}</div>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+                  ${event.description}
+                </p>
+                
+                <div class="event-meta">
+                  <div class="event-meta-item">
+                    <span>📅</span>
+                    <span>${eventDate.toLocaleDateString()} at ${eventDate.toLocaleTimeString()}</span>
+                  </div>
+                  <div class="event-meta-item">
+                    <span>📍</span>
+                    <span>${event.location}</span>
+                  </div>
+                  <div class="event-meta-item">
+                    <span>👥</span>
+                    <span>${event.currentRegistrations} / ${event.maxCapacity} registered</span>
+                  </div>
+                </div>
+
+                <div class="capacity-bar">
+                  <div class="capacity-fill ${isFull ? 'full' : ''}" style="width: ${percentage}%"></div>
+                </div>
+
+                ${isFull
+                                ? '<span class="badge badge-danger">Event Full</span>'
+                                : `<button class="btn btn-primary" style="width: 100%;" onclick="registerForEvent('${event._id}')">
+                      Register Now
+                    </button>`
+                            }
+              </div>
+            `;
+                    }).join('');
+                } else {
+                    noEvents.classList.remove('hidden');
+                }
+            } catch (error) {
+                console.error('Error loading events:', error);
+                loading.classList.add('hidden');
+                showAlert('Failed to load events');
+            }
+        }
+
+        async function registerForEvent(eventId) {
+            if (!confirm('Are you sure you want to register for this event?')) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_URL}/registrations`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ eventId })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showAlert('Successfully registered for the event!', 'success');
+                    loadEvents(); // Reload events to update capacity
+                } else {
+                    showAlert(data.message || 'Registration failed');
+                }
+            } catch (error) {
+                console.error('Registration error:', error);
+                showAlert('Failed to register for event');
+            }
+        }
+
+        async function loadMyRegistrations() {
+            const loading = document.getElementById('registrationsLoading');
+            const list = document.getElementById('registrationsList');
+            const noRegistrations = document.getElementById('noRegistrations');
+
+            loading.classList.remove('hidden');
+            list.innerHTML = '';
+            noRegistrations.classList.add('hidden');
+
+            try {
+                const response = await fetch(`${API_URL}/registrations/my`, {
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                const data = await response.json();
+
+                loading.classList.add('hidden');
+
+                if (data.success && data.data.registrations.length > 0) {
+                    list.innerHTML = data.data.registrations.map(reg => {
+                        const event = reg.eventId;
+                        if (!event) return '';
+
+                        const eventDate = new Date(event.eventDate);
+                        const regDate = new Date(reg.registrationDate);
+
+                        return `
+              <div class="event-card">
+                <div style="display: flex; justify-content: space-between; align-items: start; margin-bottom: 1rem;">
+                  <div class="event-title">${event.title}</div>
+                  <span class="badge badge-${reg.status === 'CONFIRMED' ? 'success' : 'danger'}">
+                    ${reg.status}
+                  </span>
+                </div>
+                
+                <p style="color: var(--text-secondary); margin-bottom: 1rem;">
+                  ${event.description}
+                </p>
+                
+                <div class="event-meta">
+                  <div class="event-meta-item">
+                    <span>📅</span>
+                    <span>${eventDate.toLocaleDateString()} at ${eventDate.toLocaleTimeString()}</span>
+                  </div>
+                  <div class="event-meta-item">
+                    <span>📍</span>
+                    <span>${event.location}</span>
+                  </div>
+                  <div class="event-meta-item">
+                    <span>✅</span>
+                    <span>Registered on ${regDate.toLocaleDateString()}</span>
+                  </div>
+                </div>
+
+                ${reg.status === 'CONFIRMED'
+                                ? `<button class="btn btn-danger" style="width: 100%; margin-top: 1rem;" onclick="cancelRegistration('${reg._id}')">
+                      Cancel Registration
+                    </button>`
+                                : ''
+                            }
+              </div>
+            `;
+                    }).join('');
+                } else {
+                    noRegistrations.classList.remove('hidden');
+                }
+            } catch (error) {
+                console.error('Error loading registrations:', error);
+                loading.classList.add('hidden');
+                showAlert('Failed to load registrations');
+            }
+        }
+
+        async function cancelRegistration(registrationId) {
+            if (!confirm('Are you sure you want to cancel this registration?')) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`${API_URL}/registrations/${registrationId}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Bearer ${token}`
+                    }
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showAlert('Registration cancelled successfully', 'success');
+                    loadMyRegistrations();
+                } else {
+                    showAlert(data.message || 'Failed to cancel registration');
+                }
+            } catch (error) {
+                console.error('Cancel error:', error);
+                showAlert('Failed to cancel registration');
+            }
+        }
+
+        // Load events on page load
+        loadEvents();
+    </script>
+</body>
+
+</html>
